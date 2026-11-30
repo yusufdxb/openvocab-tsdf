@@ -130,14 +130,14 @@ These are contracts. Breaking one requires a `docs/decisions.md` entry.
 
 | Phase | Done-criteria | Estimated time (realistic) |
 |---|---|---|
-| 0. Audit + arch | This doc + scaffolded repo + env installed | < 1 session |
-| 1. Geometry | RGB-D → TSDF → mesh on Replica, parity between reference and CUDA impl | 2-3 sessions |
-| 2. Semantics | CLIP features fused into voxels, qualitative text queries work on 1 scene | 2 sessions |
-| 2b. Dense features (optional) | Patch or mask-based features; ablation vs global | 1-2 sessions |
-| 3. Query engine | Ranked 3D targets + confidence, metrics harness | 2 sessions |
-| 4. Optimization | Custom CUDA hits perf targets; TensorRT for VLM encode | 2-3 sessions |
-| 5. ROS 2 | Node, service, bag replay demo | 2 sessions |
-| 6. Polish | Docs, failure cases, ablations, publishable figures | 1-2 sessions |
+| 0. Audit + arch | This doc + scaffolded repo + env installed | < 1 work block |
+| 1. Geometry | RGB-D → TSDF → mesh on Replica, parity between reference and CUDA impl | 2-3 work blocks |
+| 2. Semantics | CLIP features fused into voxels, qualitative text queries work on 1 scene | 2 work blocks |
+| 2b. Dense features (optional) | Patch or mask-based features; ablation vs global | 1-2 work blocks |
+| 3. Query engine | Ranked 3D targets + confidence, metrics harness | 2 work blocks |
+| 4. Optimization | Custom CUDA hits perf targets; TensorRT for VLM encode | 2-3 work blocks |
+| 5. ROS 2 | Node, service, bag replay demo | 2 work blocks |
+| 6. Polish | Docs, failure cases, ablations, publishable figures | 1-2 work blocks |
 
 ## Risks and Mitigations
 

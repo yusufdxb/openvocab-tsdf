@@ -29,7 +29,7 @@ Robust cross-scene grounding will not come from threshold tuning alone. The repo
      debugging, not enough for a serious generalization claim (Projects/personal/openvocab-tsdf/docs/architecture.md:55, Projects/personal/
      openvocab-tsdf/docs/decisions.md:298). At minimum, add per-kind metrics now: structural vs object vs loose queries.
   4. Rerun at fuller scene coverage.
-     The aggregate sweep used the 100-frame / stride-20 smoke profile (Projects/personal/openvocab-tsdf/README.md:170). That is useful for
+     The aggregate sweep used the 100-frame / stride-20 screening profile (Projects/personal/openvocab-tsdf/README.md:170). That is useful for
      screening, not for “robust cross-scene grounding.” Once the ranking and semantic head improve, rerun on denser coverage, like the stronger 500-
      frame profiles used elsewhere in the README.
 

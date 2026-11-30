@@ -1,6 +1,6 @@
 # openvocab-tsdf
 
-**GPU-accelerated open-vocabulary 3D mapping and language grounding for robotics.**
+**GPU-accelerated open-vocabulary 3D mapping with per-voxel CLIP features and language grounding, evaluated on Replica scenes and a Gazebo-simulated GO2 bag.**
 
 Ingest RGB-D and poses → fuse a GPU TSDF / sparse voxel map → attach open-vocab CLIP features per voxel → answer free-form language queries with ranked 3D targets and confidence. Offline-first. Clean path to ROS 2.
 
@@ -11,10 +11,8 @@ Ingest RGB-D and poses → fuse a GPU TSDF / sparse voxel map → attach open-vo
 ![GO2 sim-bag reconstruction](figures/go2_sim_bag_recon.png)
 
 This is a reconstruction from a **Gazebo-simulated GO2 rosbag** (simulated
-RGB-D camera plus odom/TF), not Replica or ScanNet. It exercises the ROS-bag
-ingestion path end to end. It is **not real-robot data**, and no real-robot
-reconstruction exists yet: the real GO2 has an RGB-only front camera, so a real
-run needs LiDAR-projected depth. Input: a recorded ROS 2 bag
+RGB-D camera plus odom/TF). It exercises the ROS-bag
+ingestion path end to end in simulation. Input: a recorded ROS 2 bag
 (`/go2/camera/image_raw`, `/go2/camera/depth/image_raw`, `/tf`, `/odom`).
 Output: a colored TSDF mesh in metric scale.
 
@@ -32,14 +30,7 @@ voxels, reference backend, NVIDIA Blackwell consumer GPU):
 - The floor plane and a wall resolve at the correct metric distance, which
   confirms pose, depth, and intrinsics are consistent with each other
 
-**Honest caveats (read before citing this):** the robot mostly rotated in
-place during this bag (base translation ~30 cm), so this is a local panoramic
-reconstruction of the surroundings, not a full-room traversal map. Vertex
-colors are washed toward gray because the scene is low-texture and the
-camera's RGB is dim, geometry is sound but the coloring is not a showcase.
-Open-vocab language grounding has not been run on this sim map; grounding
-quality on it is untested and an open question. Full writeup,
-reproduction steps, and the honest limitations list: `docs/go2_sim_bag_reconstruction.md`.
+Full writeup and reproduction steps: `docs/go2_sim_bag_reconstruction.md`. Caveats are listed under [Limitations](#limitations).
 
 Everything else in this README below (Replica benchmarks, grounding
 accuracy tables, throughput numbers) is measured on the **synthetic /
@@ -75,24 +66,25 @@ graph TD
 ## TL;DR
 
 - **What:** offline-first GPU TSDF + per-voxel CLIP features for free-form 3D language grounding ("chair near the window" → ranked `(x, y, z)` with confidence), plus a ROS 2 wrapper.
-- **Headline result:** on Replica `room0` with SAM-dense CLIP features at 4 cm, **hit@1 = 55.6 %, hit@5 = 100.0 %** across a 9-query hand-annotated spec (post-fix gate, `benchmarks/results/20260416T150054Z_eval_grounding.json`). Triton fuse kernel hits **4423 FPS** at 320×240, 25 MB VRAM on an NVIDIA Blackwell consumer GPU.
+- **Headline result:** on Replica `room0` with SAM-dense CLIP features at 4 cm, **hit@1 = 55.6 %, hit@5 = 100.0 %** across a 9-query hand-annotated spec (post-fix gate, `benchmarks/results/20260416T150054Z_eval_grounding.json`). Across the 8-scene Replica aggregate (4 cm `block_hash` + `sam_dense`), grounding is **hit@1 = 15.3 %, hit@5 = 44.9 %**, with per-scene hit@1 from 0.0 % to 44.4 %. Triton fuse kernel hits **4423 FPS** at 320×240, 25 MB VRAM on an NVIDIA Blackwell consumer GPU.
 - **One-command demo (no dataset required):** `python scripts/demo_synthetic.py` builds a 3-primitive synthetic scene, fuses it, and runs a grounding query end-to-end.
 
-## Status
+## Validation
 
-| Phase | State | Highlights |
+| Component | Evidence | Environment |
 |---|---|---|
-| 0. Audit + architecture + scaffold | done | `docs/architecture.md`, `docs/decisions.md`, env via `uv` |
-| 1. RGB-D ingestion + reference TSDF | done | Replica loader, PyTorch dense backend (~1.5 kFPS @ 320×240), marching-cubes mesh |
-| 1b. Custom GPU TSDF kernel | done | **Triton** (sm_120-compatible), 4423 FPS @ 320×240, 25 MB VRAM, parity-tested |
-| 1c. Sparse-feature backend | done | Lazy per-voxel slot allocation → **3.08× less feature memory on Replica room0** (1070 vs 3298 MB), parity-tested, same throughput |
-| 2. OpenCLIP features + 3D aggregation | done | ViT-B/16 per-frame global embedding → per-voxel weighted mean. End-to-end grounding pipeline works. |
-| 2b. Patch / dense features | done | ViT patch tokens with the **MaskCLIP** last-block-attn-bypass, lifted into 3D with per-voxel patch lookup and a near-surface feature gate. |
-| 3. Query engine + eval harness | done | Cosine-sim, connected-component cluster, YAML-driven eval producing JSON. Surface-only filter on queries. |
-| 4. Optimization | partial | Triton already ≥ 100× the 30-FPS fuse budget; TensorRT for CLIP is next |
-| 5. ROS 2 interface | **built & smoke-tested** | `openvocab_tsdf_msgs` + `openvocab_tsdf_node` colcon-built, service `/openvocab/ground` returns ranked targets over DDS. |
-| 5b. Live RGB-D mapping | **end-to-end** | `grounding_node live_mode:=true` subscribes to color/depth/camera_info/TF, builds the feature map online. `live_rgbd_publisher` replays any `RGBDDataset` on topics for a hardware-free demo. |
-| 6. Polish + figures | done | Post-fix evidence pass (2026-04-16): grounding metrics regenerated from fresh JSONs, qualitative 3-panel figures + comparison grids re-rendered under `figures/postfix_*/`, evidence index maps every headline row to its map / JSON / figure directory. |
+| 0. Architecture + scaffold | `docs/architecture.md`, `docs/decisions.md`, env via `uv` | Workstation |
+| 1. RGB-D ingestion + reference TSDF | Replica loader, PyTorch dense backend (~1.5 kFPS @ 320×240), marching-cubes mesh | Workstation (NVIDIA Blackwell consumer GPU) |
+| 1b. Custom GPU TSDF kernel | **Triton** (sm_120-compatible), 4423 FPS @ 320×240, 25 MB VRAM, parity-tested | Workstation |
+| 1c. Sparse-feature backend | Lazy per-voxel slot allocation, **3.08× less feature memory on Replica room0** (1070 vs 3298 MB), parity-tested, same throughput | Replica room0, workstation |
+| 2. OpenCLIP features + 3D aggregation | ViT-B/16 per-frame global embedding, per-voxel weighted mean; end-to-end grounding pipeline | Replica, synthetic scene |
+| 2b. Patch / dense features | ViT patch tokens with the **MaskCLIP** last-block-attn-bypass, lifted into 3D with per-voxel patch lookup and a near-surface feature gate | Replica room0 + office0 |
+| 3. Query engine + eval harness | Cosine-sim, connected-component cluster, YAML-driven eval producing JSON; surface-only filter on queries | Replica, synthetic scene |
+| 4. Optimization | Triton at ≥ 100× the 30-FPS fuse budget | Workstation |
+| 5. ROS 2 interface | `openvocab_tsdf_msgs` + `openvocab_tsdf_node` colcon-built; service `/openvocab/ground` returns ranked targets over DDS (integration check) | Workstation, ROS 2 Humble |
+| 5b. Live RGB-D mapping | `grounding_node live_mode:=true` subscribes to color/depth/camera_info/TF and builds the feature map online; `live_rgbd_publisher` replays any `RGBDDataset` on topics | Workstation, replayed Replica frames |
+| GO2 sim-bag reconstruction | 26,049 vertices / 51,796 triangles, fused in 1.5 s (245 FPS) | Gazebo-simulated GO2 rosbag |
+| 6. Evidence pass (2026-04-16) | Grounding metrics regenerated from fresh JSONs, qualitative 3-panel figures + comparison grids re-rendered under `figures/postfix_*/`, evidence index maps every headline row to its map / JSON / figure directory | Workstation, Replica |
 
 ### Current numbers (NVIDIA Blackwell consumer GPU)
 
@@ -124,7 +116,7 @@ graph TD
 | room0 / 4 cm / block_hash + sam row | `outputs/postfix_room0_4cm_block_hash_sam.npz` | `benchmarks/results/20260416T151324Z_eval_grounding.json` |, (benchmark table only) |
 | global-vs-SAM comparison grid | both `outputs/postfix_room0_{global,sam}.npz` | the two JSONs above | `figures/postfix_comparison_room0/` |
 
-Rows not in this table (TSDF-fuse FPS, CLIP / MobileSAM encode FPS + TRT parity, sparse-feature backend FPS, block-hash geometry row, live ROS 2 smoke test) are **carried forward from pre-fix benchmark JSONs** in `benchmarks/results/`. They are not remeasured because the gate fix is a feature-write predicate, it runs after the encoders and the fuse kernels, so their numbers are invariant under the fix. Each of those rows cites its pre-fix JSON in place.
+Rows not in this table (TSDF-fuse FPS, CLIP / MobileSAM encode FPS + TRT parity, sparse-feature backend FPS, block-hash geometry row, live ROS 2 integration check) are **carried forward from pre-fix benchmark JSONs** in `benchmarks/results/`. They are not remeasured because the gate fix is a feature-write predicate, it runs after the encoders and the fuse kernels, so their numbers are invariant under the fix. Each of those rows cites its pre-fix JSON in place.
 
 **Synthetic scene (3 primitives, 32 frames, 224×224):**
 - TSDF fuse, Triton backend: **4423 FPS**, 25 MB peak VRAM (pre-fix; gate doesn't change throughput)
@@ -154,8 +146,8 @@ See `eval/specs/replica_room0.yaml` and `eval/specs/replica_office0.yaml` for th
 
 - `figures/postfix_room0_sam/the_floor.png`: hot voxels sit inside the thin floor-plane bbox in xz and yz; rank=1 hit in `20260416T150054Z_eval_grounding.json`.
 - `figures/postfix_room0_sam/a_sofa.png`: heatmap mass lands inside the sofa bbox (xy + xz); rank=1 hit@1 for this query.
-- `figures/postfix_room0_sam/a_bookshelf.png`: hot voxels cluster along the east-column region; rank=3 on this spec (hit@5-only). Honest: room0 object-level top-1 is still hard even under SAM-dense.
-- `figures/postfix_room0_global/a_sofa.png`: hot voxels scatter across the room (rank=4 hit@5 for global CLIP on this query); honest side-by-side with the SAM figure above.
+- `figures/postfix_room0_sam/a_bookshelf.png`: hot voxels cluster along the east-column region; rank=3 on this spec (hit@5-only). room0 object-level top-1 is lower than hit@5 under SAM-dense.
+- `figures/postfix_room0_global/a_sofa.png`: hot voxels scatter across the room (rank=4 hit@5 for global CLIP on this query); side-by-side with the SAM figure above.
 - `figures/postfix_comparison_room0/a_sofa_compare.png`: same query, same scene, baseline (global CLIP) vs treatment (SAM + CLIP) in a 2-row × 3-view grid. The hot-voxel concentration into the sofa bbox is visibly tighter on the SAM row.
 - `figures/postfix_office0_sam/a_chair.png`: rank=1 hit on office0 SAM-dense (`20260416T150413Z_eval_grounding.json`).
 
@@ -179,7 +171,7 @@ python scripts/export_heatmaps.py --map outputs/postfix_<cfg>.npz \
 | office0 | 6 cm  | 500 (stride 4)  | global    | 37.5 %  | 75.0 %  | 1.79 | `20260416T150537Z_eval_grounding.json` |
 | **office0** | **6 cm**  | **100 (stride 20)** | **sam_dense** | **37.5 %** | **62.5 %** | **1.50** | `20260416T150413Z_eval_grounding.json` |
 
-**Pre-fix vs post-fix delta** (gate fix only; all other knobs identical). Pre-fix numbers are the Apr-13/14 JSONs already in `benchmarks/results/`. Mixed signal is honest: stricter feature placement helps where contamination was the dominant noise (room0 hit@5, office0 global hit@1 + hit-L2) and hurts where contamination happened to point in the right direction at the cost of being right for the wrong reason (office0 sam_dense hit@5).
+**Pre-fix vs post-fix delta** (gate fix only; all other knobs identical). Pre-fix numbers are the Apr-13/14 JSONs already in `benchmarks/results/`. Mixed signal: stricter feature placement helps where contamination was the dominant noise (room0 hit@5, office0 global hit@1 + hit-L2) and hurts where contamination happened to point in the right direction at the cost of being right for the wrong reason (office0 sam_dense hit@5).
 
 | scene / mode      | hit@1 (pre → post)        | hit@5 (pre → post)        | hit-L2 m (pre → post)     |
 |---|---|---|---|
@@ -201,7 +193,7 @@ spec, same 100-frame / stride-20 profile across all three rows.
 | SAM-dense ViT-L/14 | **33.3 %**  | 55.6 %      | n/a               | 25.0 %        | **75.0 %**    | n/a                 |
 | LSeg (DPT-Large)*  | 11.1 %      | 44.4 %      | **3.30** (n=9)    | **37.5 %**    | 50.0 %        | **2.85** (n=8)      |
 
-\* **Caveat:** LSeg ran at 6 cm voxels, SAM-dense rows at 4 cm `block_hash`. Not strictly apples-to-apples; the coarser LSeg map contributes to the hit@5 spread.
+\* LSeg ran at 6 cm voxels, SAM-dense rows at 4 cm `block_hash` (see [Limitations](#limitations)).
 
 Sources: ViT-B/16 row from
 `benchmarks/results/20260419T_full_replica_aggregate.json` (room0) and
@@ -250,9 +242,9 @@ Fig: `figures/postfix_room0_sam/a_sofa.png`: the top-brightness-quartile heatmap
 
 **Full ablation on room0** (8 configs, patch vs global × mean-sub × top-percentile): see the `eval/run_ablation.py` output embedded in commit `a1a628e`. That ablation was run on pre-fix features; the post-fix numbers in this README's headline table are the authoritative values.
 
-**Honest takeaways (post-fix gate).**
+**Takeaways (post-fix gate).**
 - **`room0` SAM-dense is the strongest real-data result in the repo.** **hit@1 = 55.6 %, hit@5 = 100.0 %** on a 9-query hand-annotated spec, every annotated query lands inside the GT bbox in the top-5. Pre-fix this row was 88.9 % hit@5; the corrected gate's stricter voxel placement closes the last gap. Source: `benchmarks/results/20260416T150054Z_eval_grounding.json`.
-- **The gate fix is not uniformly positive.** `office0 / sam_dense` regressed from 75.0 % → 62.5 % hit@5; that's an honest cost of refusing to write features into free-space voxels. Where contamination happened to point at the right region by accident, removing it costs a hit. Mean centroid L2 still improved (1.54 → 1.50 m), when SAM-dense does land a hit, it lands closer.
+- **The gate fix is not uniformly positive.** `office0 / sam_dense` regressed from 75.0 % → 62.5 % hit@5; that is the cost of refusing to write features into free-space voxels. Where contamination happened to point at the right region by accident, removing it costs a hit. Mean centroid L2 still improved (1.54 → 1.50 m), when SAM-dense does land a hit, it lands closer.
 - **`room0` object-level stays hard.** Best `room0 hit@1` across all four modes is still 55.6 % (SAM-dense). Patch mode is the weakest configuration (`hit@1 = 11.1 %`); natural-image CLIP patch tokens are known weak for dense localization without a task-trained dense head (LSeg / OpenSeg), which is the correct next experiment.
 - **Latency: 50-233 ms per query** (room0 sam_dense: 100 ms; room0 patch: 233 ms; office0: 50 ms). Includes text encode + voxel scan + connected-component cluster. Dominated by `MapBundle.score_query`'s `(Nx, Ny, Nz)` scatter at room scale.
 - **Encode throughput (post-fix, NVIDIA Blackwell consumer GPU):** SAM-dense 0.5-0.6 fuse-FPS (100 frames in ~170-185 s); global 130-145 fuse-FPS (500 frames in ~3 s). Numbers preserved from the 2026-04-16 rerun stdout, not from a benchmark JSON.
@@ -278,14 +270,11 @@ per-scene metrics with an unweighted mean. The aggregate lands at **hit@1 =
 | office4 | 9 | 44.4 % | 55.6 % | 2.80 | `20260419T025845Z_eval_grounding.json` |
 | **aggregate** | **72** | **15.3 %** | **44.9 %** | **3.18** | `20260419T_full_replica_aggregate.json` |
 
-This is not a benchmark we can market as "robust cross-scene grounding." The
-variance is too high, and the 4 cm block-hash + SAM configuration that looks
-acceptable on `room0` does not generalize cleanly once the hand-annotated
-specs span eight scenes. The strongest interpretation is narrower:
-`block_hash` still earns its place on geometry / memory, but the current
-feature stack is not yet reliable enough to claim broad scene-level grounding.
-The likely next experiment is a stronger dense semantic head (LSeg / OpenSeg or
-another task-trained dense encoder), not more tuning on these loose CLIP-box
+The 4 cm block-hash + SAM configuration that scores well on `room0` varies
+widely once the hand-annotated specs span eight scenes (see [Limitations](#limitations)).
+The result supports `block_hash` on geometry / memory. CLIP-feature grounding is
+scene-specific: it scores well on `room0` and varies widely across the eight scenes. The next experiment is a stronger dense semantic head (LSeg / OpenSeg or
+another task-trained dense encoder), in place of more tuning on these loose CLIP-box
 specs.
 
 Reproduce the sweep:
@@ -370,7 +359,7 @@ Combined backend (block-hash geometry + voxel-slot features + SAM-dense semantic
 | feature storage | **604.6 MB** (post-fix) vs 3 280 MB (pre-fix) | ≫ that if dense at 4 cm | |
 | encode + fuse | 178 s / 100 frames | 185 s / 100 frames (6 cm) | |
 
-The gate fix has two visible effects on this configuration: feature memory drops 5.4× (because allocations are now restricted to the actual surface shell), and `hit@1` drops from 55.6 % to 22.2 % at the finer voxel size. The pre-fix `hit@1` was inflated: contamination from free-space voxels gave the top cluster a broad enough footprint to land inside the GT bbox, but for the wrong geometric reason. With the gate honest, the 4 cm SAM clusters are smaller and more numerous, so the top-1 ranking spreads over more nearby candidates, `hit@5` is barely affected (77.8 %), but the top pick is no longer always the right one. The 6 cm SAM variant on the dense reference backend stays the strongest configuration in the repo.
+The gate fix has two visible effects on this configuration: feature memory drops 5.4× (because allocations are now restricted to the actual surface shell), and `hit@1` drops from 55.6 % to 22.2 % at the finer voxel size. The pre-fix `hit@1` was inflated: contamination from free-space voxels gave the top cluster a broad enough footprint to land inside the GT bbox, but for the wrong geometric reason. With the gate corrected, the 4 cm SAM clusters are smaller and more numerous, so the top-1 ranking spreads over more nearby candidates, `hit@5` is barely affected (77.8 %), but the top pick is no longer always the right one. The 6 cm SAM variant on the dense reference backend stays the strongest configuration in the repo.
 
 **Block-hash sparse *geometry* (`BlockHashTSDF`), 12 m³ cube, 4 cm voxels, 24 synthetic frames:**
 
@@ -381,7 +370,7 @@ The gate fix has two visible effects on this configuration: feature memory drops
 
 **63× less geometry memory** at similar throughput. The scene is tiled into 8³-voxel blocks with a dense `block_slot[Nbx, Nby, Nbz]` int32 index (0.2 % of the full voxel count); blocks are allocated lazily on first observation, and an integrate-time 2-pass GPU scatter writes tsdf/weight/color into the pool (`benchmarks/bench_block_hash_scale.py`). Feature storage is still the per-voxel `SparseFeatureTSDF` above, the two sparse backends compose.
 
-Honest limitation: the integrate pass is now frustum-culled at the block level (cheap per-block test against the camera frustum, then per-voxel projection only on surviving blocks), so per-frame work is bounded by the frustum, not by the bounding-box voxel count. The remaining boundary is the load-side densification of `tsdf` and `weight` for grounding (`densify_block_pool`): it materializes two full-volume fp32 tensors, which is fine at room scale (~MBs) but will OOM at warehouse scale. The grounding score path itself stays sparse (`scatter_feat_pool_values` produces a dense scores tensor without ever materialising the 4-D feature volume), so the ceiling is the geometry densification, not the features.
+The integrate pass is frustum-culled at the block level (cheap per-block test against the camera frustum, then per-voxel projection only on surviving blocks), so per-frame work is bounded by the frustum, not by the bounding-box voxel count. The grounding score path stays sparse (`scatter_feat_pool_values` produces a dense scores tensor without ever materialising the 4-D feature volume). See [Limitations](#limitations) for the load-side densification boundary.
 
 **Sparse-feature backend on Replica room0 (1.67 M voxels, 512-dim features):**
 
@@ -395,7 +384,7 @@ Honest limitation: the integrate pass is now frustum-culled at the block level (
 - Integrate-throughput speedup from the Triton kernel: **1.70× over the PyTorch sparse path, 1.76× over the dense reference**: one JIT kernel fuses the slot-indexed gather + weighted-mean + scatter.
 - See `benchmarks/bench_sparse_features.py` and `src/openvocab_tsdf/mapping/sparse_reference.py` (set `feat_update_backend: triton` in `SparseFeatureTSDFConfig`).
 
-**Live ROS 2 mapping (smoke test on synthetic publisher):**
+**Live ROS 2 mapping (integration check on synthetic publisher):**
 - Publisher replays 120 NICE-SLAM frames @ 15 Hz on `/camera/color/image_raw` + `/camera/depth/image_raw` + `/camera/camera_info` + TF.
 - `grounding_node live_mode:=true` synchronizes them through `message_filters`, looks up `map→camera` through TF, runs CLIP encode + `ReferenceTSDF.integrate` per frame.
 - After 30 s integration (49 frames at stride=2), `ros2 service call /openvocab/ground "{query: 'a chair', top_percentile: 0.02}"` returns 3 ranked targets in well under a second. End-to-end hardware-free robotic demo.
@@ -407,7 +396,7 @@ See [`docs/architecture.md`](docs/architecture.md) for the full plan, performanc
 Environment used for the 2026-04-16 regeneration:
 - GPU: NVIDIA Blackwell consumer GPU (sm_120)
 - Driver: `570.211.01` (CUDA 12.8 runtime line)
-- PyTorch: `2.11.0+cu128` (NOT the default `+cu130` wheel, see "Driver / torch matrix" below)
+- PyTorch: `2.11.0+cu128` (not the default `+cu130` wheel, see "Driver / torch matrix" below)
 - OpenCLIP `ViT-B-16 / laion2b_s34b_b88k`, fp16
 - MobileSAM `vit_t`, fp32 PyTorch (TRT path not exercised in this rerun)
 
@@ -541,6 +530,20 @@ openvocab-tsdf/
 ## Performance budgets (contracts)
 
 See [`docs/architecture.md`](docs/architecture.md#performance-targets-desktop-nvidia-blackwell-consumer-gpu). Breaking a budget requires an entry in [`docs/decisions.md`](docs/decisions.md).
+
+## Limitations
+
+- **GO2 sim-bag reconstruction:** the robot mostly rotated in place during the bag (base translation ~30 cm), so the result is a local panoramic reconstruction of the surroundings. Vertex colors are washed toward gray because the scene is low-texture and the camera RGB is dim; geometry is consistent (floor plane and a wall at the correct metric distance). Grounding is evaluated on Replica scenes and the synthetic scene; the sim map is a geometry reconstruction. See `docs/go2_sim_bag_reconstruction.md`.
+- **Cross-scene grounding:** on the 8-scene Replica aggregate, hit@1 = 15.3 % and hit@5 = 44.9 % (0.0 % to 44.4 % hit@1 per scene). The CLIP feature stack is the accuracy ceiling at room scale, so grounding results are scene-specific. The specs are hand-authored loose boxes. The likely next experiment is a stronger dense semantic head (LSeg / OpenSeg), not more tuning on these specs.
+- **Gate fix is not uniformly positive:** `office0 / sam_dense` hit@5 moved 75.0 % to 62.5 % under the corrected gate, while `room0` hit@5 and office0 global hit@1 improved.
+- **LSeg comparison:** LSeg ran at 6 cm voxels and the SAM-dense rows at 4 cm `block_hash`, so the hit@5 spread between them includes a voxel-size effect.
+- **Carried-forward numbers:** throughput, VRAM, encode FPS, mesh counts, TRT rows and the full 8-config ablation come from pre-fix benchmark JSONs (the gate runs after the encoders and fuse kernels). The two TRT rows were measured before the gate fix.
+- **Block-hash scale boundary:** load-side densification of `tsdf` and `weight` for grounding (`densify_block_pool`) materializes two full-volume fp32 tensors, which is fine at room scale (~MBs) and reaches memory limits at warehouse scale. The grounding score path and the features stay sparse.
+
+## Roadmap
+
+- Evaluate a task-trained dense semantic head (LSeg / OpenSeg) across the 8 Replica scenes.
+- Reconstruct from a real GO2 bag using LiDAR-projected depth (the front camera is RGB-only).
 
 ## License
 
