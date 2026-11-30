@@ -91,7 +91,7 @@ Append-only log. Each entry: date, decision, rationale, alternatives considered,
 
 ---
 
-## 2026-04-12: Global CLIP features in v1; spatial localization is coarse and that is honest
+## 2026-04-12: Global CLIP features in v1; spatial localization is coarse
 
 **Decision.** v1 uses a single global CLIP embedding per frame, pooled per voxel by weighted mean. This delivers a working open-vocab pipeline end-to-end but its spatial localization quality is bounded by how much information a single per-frame embedding can carry about *where in the frame* a concept sits.
 
@@ -114,7 +114,7 @@ Append-only log. Each entry: date, decision, rationale, alternatives considered,
 
 **Rationale.** The system nvcc is 11.5 and cannot target the Blackwell `sm_120` compute capability, native CUDA builds would require a toolkit install. Triton 3.6 ships with PyTorch 2.11 and already supports `sm_120` via the bundled build, so the kernel path works today with no system changes. Triton is also the idiomatic choice for new GPU work at this scale in 2025/2026; hand-written `.cu` is still valuable but is a second-order optimization unless Triton blocks us.
 
-**What this does NOT change.**
+**What this does not change.**
 - The reference PyTorch implementation remains the correctness oracle.
 - Every Triton kernel must pass a parity test against the reference within tolerance.
 - Every benchmark claim still requires a JSON file in `benchmarks/results/`.
@@ -166,7 +166,7 @@ The old `sparse: bool` key stays alongside for back-compat with maps saved befor
 
 **Decision.** Add a TensorRT-backed MobileSAM image encoder (`src/openvocab_tsdf/semantics/trt_sam.py`), drop-in replacement for `sam.image_encoder(x)`, toggled via `SAMDenseConfig.image_encoder_backend: {pytorch, tensorrt}`. Default precision is **fp32**, not fp16. fp16 is a separate opt-in via `TRTSamConfig.fp16 = True` / `SAMDenseConfig.trt_fp16 = True`.
 
-**Why fp32 default, the key finding.** The initial fp16 engine passed cosine > 0.98 on random-input image_encoder parity (the naive smoke test). On real Replica frames through the full `SAMDenseFeatureExtractor.extract` pipeline, fp16 output disagreed with PyTorch fp32 at mean cosine 0.44 (min 0.28). Running the quality sweep with fp16 TRT dropped `room0` grounding hit@1 from 55.6 % → 22.2 % (−33.3 pp) and hit@5 from 88.9 % → 44.4 %, far past the plan's ±1 pp tolerance. Root cause: MobileSAM is not a plain feature extractor, its embedding drives a prompt-conditioned mask decoder, and tiny fp16 perturbations in the embedding shift auto-generated mask boundaries, which cascades into different CLIP-per-mask crops and therefore different per-voxel features.
+**Why fp32 default, the key finding.** The initial fp16 engine passed cosine > 0.98 on random-input image_encoder parity (the naive integration check). On real Replica frames through the full `SAMDenseFeatureExtractor.extract` pipeline, fp16 output disagreed with PyTorch fp32 at mean cosine 0.44 (min 0.28). Running the quality sweep with fp16 TRT dropped `room0` grounding hit@1 from 55.6 % → 22.2 % (−33.3 pp) and hit@5 from 88.9 % → 44.4 %, far past the plan's ±1 pp tolerance. Root cause: MobileSAM is not a plain feature extractor, its embedding drives a prompt-conditioned mask decoder, and tiny fp16 perturbations in the embedding shift auto-generated mask boundaries, which cascades into different CLIP-per-mask crops and therefore different per-voxel features.
 
 fp32 eliminates that: TRT fp32 vs PyTorch fp32 on the same real frame through the same pipeline gives mean cosine 0.9995 (end-to-end dense feature map, not just encoder output). Grounding matches PyTorch within the ±1 pp budget. Cost is that the fp16 speedup (2.74×) collapses to ~10 %; fp32 is what makes the TRT path correctness-preserving.
 
@@ -264,7 +264,7 @@ follow-up.
 
 ---
 
-## 2026-04-19: Replica 8-scene aggregate as the honest ScanNet substitute
+## 2026-04-19: Replica 8-scene aggregate as the ScanNet substitute
 
 **Decision.** Ship the Replica 8-scene aggregate result, even though it
 underperforms the optimistic design target and materially weakens the
@@ -301,7 +301,7 @@ still blocked on the terms-of-use form. The Replica aggregate is the
 closest no-excuses substitute available on disk. Dropping the weak
 scenes would make the repository read better and the evidence worse.
 
-**Interpretation.** This result does **not** support a claim of robust
+**Interpretation.** This result does not support a claim of robust
 cross-scene grounding. It supports a narrower claim:
 
 1. `block_hash` is still a useful systems contribution because the
@@ -341,7 +341,7 @@ semantics improvements separately.
 
 **Rationale.** SAM-dense is bottlenecked by mask generation (~0.6 FPS). LSeg bypasses this entirely. The trade-off is that LSeg uses a fixed pre-trained checkpoint (Intel ISL, archived) while SAM-dense benefits from any CLIP upgrade.
 
-**Interoperability.** LSeg maps store `model: ViT-B-32` and `pretrained: openai`. They are NOT interchangeable with ViT-B/16 or ViT-L/14 maps for text queries. Model-name validation at load time prevents mismatched cosine scores.
+**Interoperability.** LSeg maps store `model: ViT-B-32` and `pretrained: openai`. They are not interchangeable with ViT-B/16 or ViT-L/14 maps for text queries. Model-name validation at load time prevents mismatched cosine scores.
 
 **Status.** Encoder class shipped (`src/openvocab_tsdf/semantics/lseg_encoder.py`), pipeline wired (`encode_and_fuse` accepts `mode: "lseg"`), shape unit tests green. End-to-end encode+eval deferred, needs the 400 MB LSeg checkpoint download.
 
@@ -357,7 +357,7 @@ semantics improvements separately.
 
 **Rationale.** Reproducibility for paper reviewers and collaborators. The ROS 2 deployment is a separate concern with its own colcon build.
 
-**Status.** Dockerfile + .dockerignore committed. End-to-end build (`docker build -t openvocab-tsdf:latest .`) not exercised in this session, the base image pull alone is multi-GB.
+**Status.** Dockerfile + .dockerignore committed. End-to-end build (`docker build -t openvocab-tsdf:latest .`) not exercised in this change, the base image pull alone is multi-GB.
 
 ---
 

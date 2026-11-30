@@ -1,10 +1,8 @@
 # GO2 sim rosbag reconstruction
 
 Reconstruction from a **Gazebo-simulated GO2 rosbag** (sim RGB-D plus odom/TF),
-which exercises the ROS-bag ingestion path end to end. It is **not real-robot
-data**, and no real-robot reconstruction exists yet: the real GO2 has an
-RGB-only front camera, so a real run needs LiDAR-projected depth.
-Output is a colored TSDF mesh.
+which exercises the ROS-bag ingestion path end to end. All pixels, depth, and
+poses come from the Gazebo simulation. Output is a colored TSDF mesh.
 
 > Correction (2026-10-05): an earlier version of this page described this bag
 > as real robot data. It is a Gazebo simulation recording (its metadata has a
@@ -27,14 +25,14 @@ Output is a colored TSDF mesh.
   that run (a ~0.1 s / 7 FPS difference from the original run is normal
   timing variance, not a regression).
 
-## Honest caveats
+## Limitations
 
-- The robot mostly **rotated in place** (base translation ~30 cm); this is a
-  local panoramic reconstruction of the surroundings, not a traversal map.
-- Vertex colors are washed toward gray: the indoor scene is low-texture and the
-  camera RGB is dim. Geometry is sound; appearance is not a showcase.
+- The robot mostly rotated in place (base translation ~30 cm), so the result is a
+  local panoramic reconstruction of the surroundings. A traversal map needs a bag with more base motion.
+- Vertex colors are washed toward gray because the indoor scene is low-texture and the
+  camera RGB is dim. Geometry is validated; coloring is dim.
 - Depth beyond 8 m is dropped as spurious far returns.
-- All pixels, depth, and poses come from the Gazebo simulation, not hardware.
+- Validation covers geometry (pose, depth, and intrinsics consistency) in simulation. Open-vocab grounding (SAM-dense CLIP) is evaluated on Replica scenes.
 
 ## Reproduce
 
@@ -54,11 +52,8 @@ float32 meters, `traj.txt` of 4x4 cam->odom poses, `intrinsics.txt`). Pose is a
 tf2 lookup of `odom -> camera_color_optical_frame` at each color-image stamp;
 depth is already registered to the color optical frame, so no alignment step.
 
-## Next
+## Roadmap
 
-- Open-vocab grounding (SAM-dense CLIP) on this sim map is untested; grounding quality is an
-  open question.
-- A traversal bag (more base motion) would give a proper map rather than a
-  rotation panorama.
-- A real-robot run is still owed: it needs LiDAR-projected depth because the
-  real GO2 camera is RGB-only.
+- Run open-vocab grounding (SAM-dense CLIP) on this sim map.
+- Record a traversal bag with more base motion for a full map.
+- Reconstruct from a real GO2 bag using LiDAR-projected depth (the real GO2 camera is RGB-only).
