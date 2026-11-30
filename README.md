@@ -272,8 +272,8 @@ per-scene metrics with an unweighted mean. The aggregate lands at **hit@1 =
 
 The 4 cm block-hash + SAM configuration that scores well on `room0` varies
 widely once the hand-annotated specs span eight scenes (see [Limitations](#limitations)).
-The result supports `block_hash` on geometry / memory and CLIP-feature grounding
-on `room0` and `office0`. The next experiment is a stronger dense semantic head (LSeg / OpenSeg or
+The result supports `block_hash` on geometry / memory. CLIP-feature grounding is
+scene-specific: it scores well on `room0` and varies widely across the eight scenes. The next experiment is a stronger dense semantic head (LSeg / OpenSeg or
 another task-trained dense encoder), in place of more tuning on these loose CLIP-box
 specs.
 
@@ -534,7 +534,7 @@ See [`docs/architecture.md`](docs/architecture.md#performance-targets-desktop-nv
 ## Limitations
 
 - **GO2 sim-bag reconstruction:** the robot mostly rotated in place during the bag (base translation ~30 cm), so the result is a local panoramic reconstruction of the surroundings. Vertex colors are washed toward gray because the scene is low-texture and the camera RGB is dim; geometry is consistent (floor plane and a wall at the correct metric distance). Grounding is evaluated on Replica scenes and the synthetic scene; the sim map is a geometry reconstruction. See `docs/go2_sim_bag_reconstruction.md`.
-- **Cross-scene grounding:** on the 8-scene Replica aggregate, hit@1 = 15.3 % and hit@5 = 44.9 % (0.0 % to 44.4 % hit@1 per scene). The CLIP feature stack is the accuracy ceiling at room scale, so the grounding results apply to `room0` and `office0`. The specs are hand-authored loose boxes. The likely next experiment is a stronger dense semantic head (LSeg / OpenSeg), not more tuning on these specs.
+- **Cross-scene grounding:** on the 8-scene Replica aggregate, hit@1 = 15.3 % and hit@5 = 44.9 % (0.0 % to 44.4 % hit@1 per scene). The CLIP feature stack is the accuracy ceiling at room scale, so grounding results are scene-specific. The specs are hand-authored loose boxes. The likely next experiment is a stronger dense semantic head (LSeg / OpenSeg), not more tuning on these specs.
 - **Gate fix is not uniformly positive:** `office0 / sam_dense` hit@5 moved 75.0 % to 62.5 % under the corrected gate, while `room0` hit@5 and office0 global hit@1 improved.
 - **LSeg comparison:** LSeg ran at 6 cm voxels and the SAM-dense rows at 4 cm `block_hash`, so the hit@5 spread between them includes a voxel-size effect.
 - **Carried-forward numbers:** throughput, VRAM, encode FPS, mesh counts, TRT rows and the full 8-config ablation come from pre-fix benchmark JSONs (the gate runs after the encoders and fuse kernels). The two TRT rows were measured before the gate fix.
@@ -543,7 +543,6 @@ See [`docs/architecture.md`](docs/architecture.md#performance-targets-desktop-nv
 ## Roadmap
 
 - Evaluate a task-trained dense semantic head (LSeg / OpenSeg) across the 8 Replica scenes.
-- Add TensorRT for CLIP.
 - Reconstruct from a real GO2 bag using LiDAR-projected depth (the front camera is RGB-only).
 
 ## License

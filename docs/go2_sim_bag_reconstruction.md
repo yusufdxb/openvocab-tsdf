@@ -30,7 +30,7 @@ poses come from the Gazebo simulation. Output is a colored TSDF mesh.
 - The robot mostly rotated in place (base translation ~30 cm), so the result is a
   local panoramic reconstruction of the surroundings. A traversal map needs a bag with more base motion.
 - Vertex colors are washed toward gray because the indoor scene is low-texture and the
-  camera RGB is dim. Geometry is validated; coloring is dim.
+  camera RGB is dim. Geometry is consistent (floor plane and wall-like structure at correct metric scale in the side view); coloring is dim.
 - Depth beyond 8 m is dropped as spurious far returns.
 - Validation covers geometry (pose, depth, and intrinsics consistency) in simulation. Open-vocab grounding (SAM-dense CLIP) is evaluated on Replica scenes.
 
