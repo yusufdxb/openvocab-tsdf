@@ -2,7 +2,7 @@
 
 Pipeline and backends, reproduction commands, project rationale, hardware, quick start in full, repository layout, performance budgets and roadmap.
 
-### Pipeline overview
+## Pipeline overview
 
 ```mermaid
 graph LR
@@ -12,7 +12,7 @@ graph LR
     D --> E[ROS 2 node<br/>optional consumer]
 ```
 
-### Backend taxonomy
+## Backend taxonomy
 
 All four mapping backends share the `TSDFVolume` protocol. They differ in geometry layout, feature layout, and the scale envelope they hold up under.
 
@@ -29,7 +29,7 @@ graph TD
     B --> P
 ```
 
-### Reproducing the post-fix Replica numbers
+## Reproducing the post-fix Replica numbers
 
 Environment used for the 2026-04-16 regeneration:
 - GPU: NVIDIA Blackwell consumer GPU (sm_120)
@@ -63,7 +63,7 @@ python eval/eval_grounding.py --map outputs/postfix_office0_global.npz \
 
 The `eval/eval_grounding.py` invocations write timestamped JSONs to
 `benchmarks/results/`, which are the source-of-truth referenced from
-the headline tables above.
+the headline tables in [RESULTS.md](RESULTS.md).
 
 **Driver / torch matrix.** `pyproject.toml` pins `torch` /
 `torchvision` to the **cu128** index by default
@@ -90,7 +90,7 @@ because it is the more portable choice for sm_120 hardware today.
 - Benchmark-first discipline: every perf claim has a JSON file behind it.
 - Clean offline pipeline with a ROS 2 wrapper, not a live-only demo.
 
-The sibling `go2-semantic-nav` (a sibling repository) project owns the Jetson / GO2 side and intentionally bans custom CUDA there. This project owns it here.
+The sibling project `go2-semantic-nav` (a separate repository) owns the Jetson / GO2 side and intentionally bans custom CUDA there. This project owns it here.
 
 ## Hardware expectations
 

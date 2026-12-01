@@ -3,13 +3,13 @@
 GPU open-vocabulary 3D mapping: fuse RGB-D frames into a TSDF (truncated signed distance field) voxel map, attach CLIP features to each voxel, and answer free-form language queries with ranked 3D targets and a confidence score. It runs offline first and has an optional ROS 2 service wrapper.
 
 <p align="center">
-  <img src="figures/go2_sim_bag_recon.png" width="380" alt="Mesh reconstructed from a Gazebo-simulated GO2 rosbag">
+  <img src="figures/go2_sim_bag_recon_readme.png" width="380" alt="Mesh reconstructed from a Gazebo-simulated GO2 rosbag">
 </p>
 <p align="center"><sub>Reconstruction from a Gazebo-simulated GO2 rosbag (simulated RGB-D camera plus odometry), not a real robot.</sub></p>
 
 ## Headline result
 
-**GPU open-vocabulary 3D mapping: query a reconstructed scene with language instead of a closed class list.**<br><sub>Reconstruction from a GO2 rosbag in Gazebo.</sub>
+**GPU open-vocabulary 3D mapping: query a reconstructed scene with language instead of a closed class list.**<br><sub>Grounding evaluated on Replica scenes; the GO2 Gazebo-simulated bag is reconstruction only.</sub>
 
 ## What it does
 
@@ -22,12 +22,14 @@ GPU open-vocabulary 3D mapping: fuse RGB-D frames into a TSDF (truncated signed 
 
 | Measure | Value | Basis |
 |---|---|---|
-| Grounding hit@1 / hit@5, room0 | 55.6 % / 100.0 % | Replica, 9 queries, 6 cm voxels |
-| Grounding hit@1 / hit@5, 8 scenes | 15.3 % / 44.9 % | Replica, 72 queries, 4 cm voxels |
-| Triton TSDF fuse | 4423 FPS | 320x240, 25 MB VRAM |
-| Feature memory, sparse vs dense | 3.08x less | Replica room0 |
-| Geometry memory, block-hash vs dense | 63x less | Synthetic 12 m cube |
-| GO2 sim-bag mesh | 26,049 vertices / 51,796 triangles | Gazebo simulation, fused in 1.5 s |
+| Grounding hit@1 (%), room0 | 55.6 | Replica, 9 queries, 6 cm voxels |
+| Grounding hit@5 (%), room0 | 100.0 | Replica, 9 queries, 6 cm voxels |
+| Grounding hit@1 (%), 8 scenes | 15.3 | Replica, mean of 8 scenes, 4 cm voxels |
+| Grounding hit@5 (%), 8 scenes | 44.9 | Replica, mean of 8 scenes, 4 cm voxels |
+| Triton TSDF fuse (FPS) | 4423 | Synthetic scene, 320x240, desktop GPU |
+| Feature memory reduction (x) | 3.08 | Replica room0, sparse vs dense |
+| Geometry memory reduction (x) | 63 | Synthetic 12 m cube, block-hash |
+| GO2 sim-bag mesh (triangles) | 51,796 | Gazebo simulation, 26,049 vertices |
 
 Replica numbers use hand-annotated query specs. The GO2 bag result is geometry only, with no grounding evaluation. Full tables: [docs/RESULTS.md](docs/RESULTS.md).
 
@@ -36,13 +38,13 @@ Replica numbers use hand-annotated query specs. The GO2 bag result is geometry o
 ```bash
 make sync                  # install the environment with uv
 make info                  # print Python, torch, CUDA and GPU
-python scripts/demo_synthetic.py       # no dataset needed: fuse a 3-object scene and run a query
-openvocab-tsdf fuse --config configs/replica_room0.yaml --output outputs/mesh.ply
-openvocab-tsdf encode --config configs/replica_room0.yaml
-openvocab-tsdf ground --map outputs/map.npz --query "plant on the desk" --config configs/replica_room0.yaml
+uv run python scripts/demo_synthetic.py   # no dataset needed: fuse a 3-object scene and run a query
+uv run openvocab-tsdf fuse --config configs/replica_room0.yaml --output outputs/mesh.ply
+uv run openvocab-tsdf encode --config configs/replica_room0.yaml
+uv run openvocab-tsdf ground --map outputs/map.npz --query "plant on the desk" --config configs/replica_room0.yaml
 ```
 
-`configs/replica_room0.yaml` is the config for the Replica `room0` scene, which must be on disk. Reconstruction from a ROS 2 bag, the heatmap export and the ROS 2 node are covered in [docs/getting-started.md](docs/getting-started.md) and [docs/go2_sim_bag_reconstruction.md](docs/go2_sim_bag_reconstruction.md).
+`configs/replica_room0.yaml` is the config for the Replica `room0` scene, which must be on disk. The heatmap export is in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md#quick-start); the ROS 2 node is in [docs/getting-started.md](docs/getting-started.md); bag reconstruction is in [docs/go2_sim_bag_reconstruction.md](docs/go2_sim_bag_reconstruction.md).
 
 ## Architecture
 
@@ -59,7 +61,7 @@ Details and diagrams are in [docs/architecture.md](docs/architecture.md) and [do
 | Component | Evidence | Environment |
 |---|---|---|
 | Triton TSDF kernel | Parity-tested against the reference backend | Workstation GPU |
-| Sparse-feature backend | Parity-tested, same throughput | Replica room0 |
+| Sparse-feature backend | Parity-tested, 3.08x less feature memory | Replica room0 |
 | Grounding | JSON results per configuration | Replica, synthetic |
 | ROS 2 service | Integration check with replayed frames | ROS 2 Humble |
 | GO2 sim-bag reconstruction | Mesh with floor and wall at metric distance | Gazebo simulation |

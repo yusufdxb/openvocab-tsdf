@@ -17,7 +17,7 @@ Evidence per component, the evidence index mapping each headline row to its map,
 - **GO2 sim-bag reconstruction**: Evidence: 26,049 vertices / 51,796 triangles, fused in 1.5 s (245 FPS); Environment: Gazebo-simulated GO2 rosbag
 - **6. Evidence pass (2026-04-16)**: Evidence: Grounding metrics regenerated from fresh JSONs, qualitative 3-panel figures + comparison grids re-rendered under `figures/postfix_*/`, evidence index maps every headline row to its map / JSON / figure directory; Environment: Workstation, Replica
 
-#### Evidence index (post-fix → everything)
+## Evidence index (post-fix → everything)
 
 - **room0 / 6 cm / sam_dense row**: map artifact: `outputs/postfix_room0_6cm_sam.npz`; eval JSON: `benchmarks/results/20260416T150054Z_eval_grounding.json`; figure dir: `figures/postfix_room0_sam/`
 - **room0 / 6 cm / global row**: map artifact: `outputs/postfix_room0_global.npz`; eval JSON: `benchmarks/results/20260416T150504Z_eval_grounding.json`; figure dir: `figures/postfix_room0_global/`
@@ -27,28 +27,6 @@ Evidence per component, the evidence index mapping each headline row to its map,
 - **synthetic 3-object demo row**: map artifact: `outputs/postfix_demo_map.npz`; eval JSON: `benchmarks/results/20260416T150856Z_eval_grounding.json`; figure dir: , (synthetic; no mesh figures)
 - **room0 / 4 cm / block_hash + sam row**: map artifact: `outputs/postfix_room0_4cm_block_hash_sam.npz`; eval JSON: `benchmarks/results/20260416T151324Z_eval_grounding.json`; figure dir: , (benchmark table only)
 - **global-vs-SAM comparison grid**: map artifact: both `outputs/postfix_room0_{global,sam}.npz`; eval JSON: the two JSONs above; figure dir: `figures/postfix_comparison_room0/`
-
-Rows not in this table (TSDF-fuse FPS, CLIP / MobileSAM encode FPS + TRT parity, sparse-feature backend FPS, block-hash geometry row, live ROS 2 integration check) are **carried forward from pre-fix benchmark JSONs** in `benchmarks/results/`. They are not remeasured because the gate fix is a feature-write predicate, it runs after the encoders and the fuse kernels, so their numbers are invariant under the fix. Each of those rows cites its pre-fix JSON in place.
-
-**Synthetic scene (3 primitives, 32 frames, 224×224):**
-- TSDF fuse, Triton backend: **4423 FPS**, 25 MB peak VRAM (pre-fix; gate doesn't change throughput)
-- TSDF fuse, reference backend: 1486 FPS, 68 MB peak VRAM
-- Grounding (global features, 0.1 m bbox slack, post-fix gate): **hit@1 = 66.7 %, hit@5 = 100 %**, mean top-1 L2 = 0.30 m, 54 ms per query (`benchmarks/results/20260416T150856Z_eval_grounding.json`)
-- End-to-end grounding query (text encode + voxel scan + cluster): **~50 ms**
-- ROS 2 service `/openvocab/ground`: DDS roundtrip returns ranked targets in well under a second
-
-**Real scene (NICE-SLAM demo, 500 RGB-D frames @ 640×480, 1.2 M voxels at 6 cm):**
-- Encode + fuse (patch-mode CLIP ViT-B/16 + MaskCLIP lift): **≈1.8 s end-to-end** (CLIP image encode 0.93 s, feature fusion 0.87 s)
-- Reference backend geometry fuse: 79.6 FPS at native 640×480, mesh 25.1 k vertices / 50.4 k triangles
-- Query latency: <100 ms per free-form prompt against the 1.2 M-voxel feature map
-- Per-query heatmap PLYs: 19.4 k surface points each (`outputs/heatmaps_demo/*.ply`)
-
-**Replica `room0` (500 frames @ 1200×680, 1.67 M voxels at 6 cm):**
-- CLIP patch encode: 1.91 s (262 FPS), feature fusion: 3.51 s (143 FPS at native 1200×680), pre-fix (encode+fuse kernels unchanged by the gate)
-- Geometry fuse: 81.3 FPS, mesh 97.3 k vertices / 194 k triangles, pre-fix
-- Per-query latency under post-fix global-CLIP map: **77-249 ms** (mean 123 ms) across the 9-case spec, `benchmarks/results/20260416T150504Z_eval_grounding.json`
-- Per-query latency under post-fix SAM-dense map: **49-210 ms** (mean 101 ms), `benchmarks/results/20260416T150054Z_eval_grounding.json`
-- Post-fix heatmap PLYs: `outputs/heatmaps_postfix_room0_{global,sam}/*.ply`, 100-104 k points each
 
 ## Limitations
 

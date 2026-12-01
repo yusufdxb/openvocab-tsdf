@@ -18,7 +18,7 @@ python scripts/bag_to_frames.py <bag_dir> <frames_out> 3          # ROS side: ba
 .venv/bin/python scripts/reconstruct_from_frames.py <frames_out> go2_room_recon.ply 0.04   # TSDF fuse, project venv
 ```
 
-Observed on `session_20260331_1957` (74 s bag, 370 frames at stride 3, 4 cm
+Observed on a 74 s simulated bag (`session_20260331_1957`; 370 frames at stride 3, 4 cm
 voxels, reference backend, NVIDIA Blackwell consumer GPU):
 
 - **26,049 vertices / 51,796 triangles**, fused in 1.5 s (245 FPS)
@@ -35,7 +35,7 @@ Replica-dataset** side of the project and is labeled as such throughout.
 ## TL;DR
 
 - **What:** offline-first GPU TSDF + per-voxel CLIP features for free-form 3D language grounding ("chair near the window" → ranked `(x, y, z)` with confidence), plus a ROS 2 wrapper.
-- **Headline result:** on Replica `room0` with SAM-dense CLIP features at 4 cm, **hit@1 = 55.6 %, hit@5 = 100.0 %** across a 9-query hand-annotated spec (post-fix gate, `benchmarks/results/20260416T150054Z_eval_grounding.json`). Across the 8-scene Replica aggregate (4 cm `block_hash` + `sam_dense`), grounding is **hit@1 = 15.3 %, hit@5 = 44.9 %**, with per-scene hit@1 from 0.0 % to 44.4 %. Triton fuse kernel hits **4423 FPS** at 320×240, 25 MB VRAM on an NVIDIA Blackwell consumer GPU.
+- **Headline result:** on Replica `room0` with SAM-dense CLIP features at 6 cm, **hit@1 = 55.6 %, hit@5 = 100.0 %** across a 9-query hand-annotated spec (post-fix gate, `benchmarks/results/20260416T150054Z_eval_grounding.json`). Across the 8-scene Replica aggregate (4 cm `block_hash` + `sam_dense`), grounding is **hit@1 = 15.3 %, hit@5 = 44.9 %**, with per-scene hit@1 from 0.0 % to 44.4 %. Triton fuse kernel hits **4423 FPS** at 320×240, 25 MB VRAM on an NVIDIA Blackwell consumer GPU.
 - **One-command demo (no dataset required):** `python scripts/demo_synthetic.py` builds a 3-primitive synthetic scene, fuses it, and runs a grounding query end-to-end.
 
 ### Current numbers (NVIDIA Blackwell consumer GPU)
@@ -55,6 +55,28 @@ Replica-dataset** side of the project and is labeled as such throughout.
 > receive features, not which kernels run) and are carried forward
 > from the pre-fix benchmark JSONs already in `benchmarks/results/`.
 
+Rows not in this table (TSDF-fuse FPS, CLIP / MobileSAM encode FPS + TRT parity, sparse-feature backend FPS, block-hash geometry row, live ROS 2 integration check) are **carried forward from pre-fix benchmark JSONs** in `benchmarks/results/`. They are not remeasured because the gate fix is a feature-write predicate, it runs after the encoders and the fuse kernels, so their numbers are invariant under the fix. Each of those rows cites its pre-fix JSON in place.
+
+**Synthetic scene (3 primitives, 32 frames, 224×224):**
+- TSDF fuse, Triton backend: **4423 FPS**, 25 MB peak VRAM (pre-fix; gate doesn't change throughput)
+- TSDF fuse, reference backend: 1486 FPS, 68 MB peak VRAM
+- Grounding (global features, 0.1 m bbox slack, post-fix gate): **hit@1 = 66.7 %, hit@5 = 100 %**, mean top-1 L2 = 0.30 m, 54 ms per query (`benchmarks/results/20260416T150856Z_eval_grounding.json`)
+- End-to-end grounding query (text encode + voxel scan + cluster): **~50 ms**
+- ROS 2 service `/openvocab/ground`: DDS roundtrip returns ranked targets in well under a second
+
+**Real scene (NICE-SLAM demo, 500 RGB-D frames @ 640×480, 1.2 M voxels at 6 cm):**
+- Encode + fuse (patch-mode CLIP ViT-B/16 + MaskCLIP lift): **≈1.8 s end-to-end** (CLIP image encode 0.93 s, feature fusion 0.87 s)
+- Reference backend geometry fuse: 79.6 FPS at native 640×480, mesh 25.1 k vertices / 50.4 k triangles
+- Query latency: <100 ms per free-form prompt against the 1.2 M-voxel feature map
+- Per-query heatmap PLYs: 19.4 k surface points each (`outputs/heatmaps_demo/*.ply`)
+
+**Replica `room0` (500 frames @ 1200×680, 1.67 M voxels at 6 cm):**
+- CLIP patch encode: 1.91 s (262 FPS), feature fusion: 3.51 s (143 FPS at native 1200×680), pre-fix (encode+fuse kernels unchanged by the gate)
+- Geometry fuse: 81.3 FPS, mesh 97.3 k vertices / 194 k triangles, pre-fix
+- Per-query latency under post-fix global-CLIP map: **77-249 ms** (mean 123 ms) across the 9-case spec, `benchmarks/results/20260416T150504Z_eval_grounding.json`
+- Per-query latency under post-fix SAM-dense map: **49-210 ms** (mean 101 ms), `benchmarks/results/20260416T150054Z_eval_grounding.json`
+- Post-fix heatmap PLYs: `outputs/heatmaps_postfix_room0_{global,sam}/*.ply`, 100-104 k points each
+
 ### Grounding accuracy: Replica, hand-annotated
 
 See `eval/specs/replica_room0.yaml` and `eval/specs/replica_office0.yaml` for the annotation protocol (structural queries derived from the mesh's horizontal-surface z histogram; object bboxes from a `scripts/inspect_replica_mesh.py` density map, conservatively widened with a 0.2 m bbox slack).
@@ -68,7 +90,7 @@ See `eval/specs/replica_room0.yaml` and `eval/specs/replica_office0.yaml` for th
 - `figures/postfix_comparison_room0/a_sofa_compare.png`: same query, same scene, baseline (global CLIP) vs treatment (SAM + CLIP) in a 2-row × 3-view grid. The hot-voxel concentration into the sofa bbox is visibly tighter on the SAM row.
 - `figures/postfix_office0_sam/a_chair.png`: rank=1 hit on office0 SAM-dense (`20260416T150413Z_eval_grounding.json`).
 
-**Figures are evidence-consistent with the tables above**: the same `outputs/postfix_*.npz` maps feed both. The legacy pre-fix figure directories (`figures/room0/`, `figures/office0/`, `figures/room0_sam/`, `figures/comparison_room0/`) are retained for historical comparison only, any claim in this repo points at `figures/postfix_*/`.
+**Figures are evidence-consistent with the tables in this document and [VALIDATION.md](VALIDATION.md)**: the same `outputs/postfix_*.npz` maps feed both. The legacy pre-fix figure directories (`figures/room0/`, `figures/office0/`, `figures/room0_sam/`, `figures/comparison_room0/`) are retained for historical comparison only, any claim in this repo points at `figures/postfix_*/`.
 
 Regenerate the underlying heatmap PLYs from a post-fix map (one per query):
 
@@ -82,17 +104,17 @@ python scripts/export_heatmaps.py --map outputs/postfix_<cfg>.npz \
 
 - **room0**: voxel: 6 cm; frames: 500 (stride 4); mode: patch; hit@1: 11.1 %; hit@5: 66.7 %; hit-L2 (m, hit-only): 4.08; source JSON: `20260416T150631Z_eval_grounding.json`
 - **room0**: voxel: 6 cm; frames: 500 (stride 4); mode: global; hit@1: 33.3 %; hit@5: 66.7 %; hit-L2 (m, hit-only): 2.15; source JSON: `20260416T150504Z_eval_grounding.json`
-- ****room0****: voxel: **6 cm**; frames: **100 (stride 20)**; mode: **sam_dense**; hit@1: **55.6 %**; hit@5: **100.0 %**; hit-L2 (m, hit-only): **2.70**; source JSON: `20260416T150054Z_eval_grounding.json`
+- **room0**: voxel: **6 cm**; frames: **100 (stride 20)**; mode: **sam_dense**; hit@1: **55.6 %**; hit@5: **100.0 %**; hit-L2 (m, hit-only): **2.70**; source JSON: `20260416T150054Z_eval_grounding.json`
 - **office0**: voxel: 6 cm; frames: 500 (stride 4); mode: global; hit@1: 37.5 %; hit@5: 75.0 %; hit-L2 (m, hit-only): 1.79; source JSON: `20260416T150537Z_eval_grounding.json`
-- ****office0****: voxel: **6 cm**; frames: **100 (stride 20)**; mode: **sam_dense**; hit@1: **37.5 %**; hit@5: **62.5 %**; hit-L2 (m, hit-only): **1.50**; source JSON: `20260416T150413Z_eval_grounding.json`
+- **office0**: voxel: **6 cm**; frames: **100 (stride 20)**; mode: **sam_dense**; hit@1: **37.5 %**; hit@5: **62.5 %**; hit-L2 (m, hit-only): **1.50**; source JSON: `20260416T150413Z_eval_grounding.json`
 
 **Pre-fix vs post-fix delta** (gate fix only; all other knobs identical). Pre-fix numbers are the Apr-13/14 JSONs already in `benchmarks/results/`. Mixed signal: stricter feature placement helps where contamination was the dominant noise (room0 hit@5, office0 global hit@1 + hit-L2) and hurts where contamination happened to point in the right direction at the cost of being right for the wrong reason (office0 sam_dense hit@5).
 
 - **room0 / patch**: hit@1 (pre → post): 22.2 % → **11.1 %** (−11.1); hit@5 (pre → post): 44.4 % → **66.7 %** (+22.3); hit-L2 m (pre → post): 3.46 → 4.08 (+0.62)
 - **room0 / global**: hit@1 (pre → post): 33.3 % → **33.3 %** (±0); hit@5 (pre → post): 55.6 % → **66.7 %** (+11.1); hit-L2 m (pre → post): 2.63 → **2.15** (−0.48)
-- ****room0 / sam_dense****: hit@1 (pre → post): 55.6 % → **55.6 %** (±0); hit@5 (pre → post): 88.9 % → **100.0 %** (+11.1); hit-L2 m (pre → post): 2.42 → 2.70 (+0.28)
+- **room0 / sam_dense**: hit@1 (pre → post): 55.6 % → **55.6 %** (±0); hit@5 (pre → post): 88.9 % → **100.0 %** (+11.1); hit-L2 m (pre → post): 2.42 → 2.70 (+0.28)
 - **office0 / global**: hit@1 (pre → post): 25.0 % → **37.5 %** (+12.5); hit@5 (pre → post): 87.5 % → 75.0 % (−12.5); hit-L2 m (pre → post): 2.15 → **1.79** (−0.36)
-- ****office0 / sam_dense****: hit@1 (pre → post): 37.5 % → **37.5 %** (±0); hit@5 (pre → post): 75.0 % → 62.5 % (−12.5); hit-L2 m (pre → post): 1.54 → **1.50** (−0.04)
+- **office0 / sam_dense**: hit@1 (pre → post): 37.5 % → **37.5 %** (±0); hit@5 (pre → post): 75.0 % → 62.5 % (−12.5); hit-L2 m (pre → post): 1.54 → **1.50** (−0.04)
 
 ### Dense encoder comparison: Replica room0 + office0 (2026-05-09)
 
@@ -102,7 +124,7 @@ spec, same 100-frame / stride-20 profile across all three rows.
 
 - **SAM-dense ViT-B/16**: room0 hit@1: 22.2 %; room0 hit@5: **77.8 %**; room0 mean L2 (m): 2.76; office0 hit@1: 12.5 %; office0 hit@5: **75.0 %**; office0 mean L2 (m): 2.82
 - **SAM-dense ViT-L/14**: room0 hit@1: **33.3 %**; room0 hit@5: 55.6 %; room0 mean L2 (m): n/a; office0 hit@1: 25.0 %; office0 hit@5: **75.0 %**; office0 mean L2 (m): n/a
-- **LSeg (DPT-Large)***: room0 hit@1: 11.1 %; room0 hit@5: 44.4 %; room0 mean L2 (m): **3.30** (n=9); office0 hit@1: **37.5 %**; office0 hit@5: 50.0 %; office0 mean L2 (m): **2.85** (n=8)
+- **LSeg (DPT-Large)**\*: room0 hit@1: 11.1 %; room0 hit@5: 44.4 %; room0 mean L2 (m): **3.30** (n=9); office0 hit@1: **37.5 %**; office0 hit@5: 50.0 %; office0 mean L2 (m): **2.85** (n=8)
 
 \* LSeg ran at 6 cm voxels, SAM-dense rows at 4 cm `block_hash` (see [Limitations](VALIDATION.md#limitations)).
 
@@ -175,7 +197,7 @@ per-scene metrics with an unweighted mean. The aggregate lands at **hit@1 =
 - **office2**: n_queries: 9; hit@1: 22.2 %; hit@5: 22.2 %; mean top-1 L2 (m): 2.41; JSON: `20260419T024224Z_eval_grounding.json`
 - **office3**: n_queries: 10; hit@1: 10.0 %; hit@5: 40.0 %; mean top-1 L2 (m): 4.45; JSON: `20260419T025609Z_eval_grounding.json`
 - **office4**: n_queries: 9; hit@1: 44.4 %; hit@5: 55.6 %; mean top-1 L2 (m): 2.80; JSON: `20260419T025845Z_eval_grounding.json`
-- ****aggregate****: n_queries: **72**; hit@1: **15.3 %**; hit@5: **44.9 %**; mean top-1 L2 (m): **3.18**; JSON: `20260419T_full_replica_aggregate.json`
+- **aggregate**: n_queries: **72**; hit@1: **15.3 %**; hit@5: **44.9 %**; mean top-1 L2 (m): **3.18**; JSON: `20260419T_full_replica_aggregate.json`
 
 The 4 cm block-hash + SAM configuration that scores well on `room0` varies
 widely once the hand-annotated specs span eight scenes (see [Limitations](VALIDATION.md#limitations)).
@@ -230,7 +252,7 @@ python scripts/gen_scannet_eval_specs.py \
 **MobileSAM image encode (TinyViT @ 1024×1024, batch 1):**
 
 - **PyTorch fp32 (reference)**: FPS: ~133; ms/frame: 7.5; grounding hit@1 (room0 6cm SAM): 55.6 % (post-fix, 2026-04-16)
-- ****TensorRT fp32 (default)****: FPS: **147**; ms/frame: **6.8**; grounding hit@1 (room0 6cm SAM): **≈ 55.6 % (parity, pre-fix sweep)**
+- **TensorRT fp32 (default)**: FPS: **147**; ms/frame: **6.8**; grounding hit@1 (room0 6cm SAM): **≈ 55.6 % (parity, pre-fix sweep)**
 - **TensorRT fp16 (opt-in)**: FPS: 366; ms/frame: 2.7; grounding hit@1 (room0 6cm SAM): **22.2 %** (broken, pre-fix sweep)
 
 The PyTorch-fp32 row was re-measured under the post-fix gate
@@ -256,18 +278,18 @@ Combined backend (block-hash geometry + voxel-slot features + SAM-dense semantic
 - **hit@1**: post-fix value: 22.2 %; 6 cm SAM, reference (post-fix): 55.6 %; delta: −33.3 pp
 - **hit@5**: post-fix value: 77.8 %; 6 cm SAM, reference (post-fix): 100.0 %; delta: −22.2 pp
 - **hit-L2 (m, hit-only)**: post-fix value: 2.93; 6 cm SAM, reference (post-fix): 2.70; delta: +0.23
-- **allocated blocks**: post-fix value: 4 055; 6 cm SAM, reference (post-fix): n/a; delta: 
+- **allocated blocks**: post-fix value: 4 055; 6 cm SAM, reference (post-fix): n/a
 - **allocated feat voxels**: post-fix value: **309 577** (post-fix) vs 1 679 613 (pre-fix; broken gate); 6 cm SAM, reference (post-fix): n/a; delta: **5.4× sparser**
-- **geometry storage**: post-fix value: 39.6 MB; 6 cm SAM, reference (post-fix): ~80 MB (dense 4 cm); delta: 
-- **feature storage**: post-fix value: **604.6 MB** (post-fix) vs 3 280 MB (pre-fix); 6 cm SAM, reference (post-fix): ≫ that if dense at 4 cm; delta: 
-- **encode + fuse**: post-fix value: 178 s / 100 frames; 6 cm SAM, reference (post-fix): 185 s / 100 frames (6 cm); delta: 
+- **geometry storage**: post-fix value: 39.6 MB; 6 cm SAM, reference (post-fix): ~80 MB (dense 4 cm)
+- **feature storage**: post-fix value: **604.6 MB** (post-fix) vs 3 280 MB (pre-fix); 6 cm SAM, reference (post-fix): ≫ that if dense at 4 cm
+- **encode + fuse**: post-fix value: 178 s / 100 frames; 6 cm SAM, reference (post-fix): 185 s / 100 frames (6 cm)
 
 The gate fix has two visible effects on this configuration: feature memory drops 5.4× (because allocations are now restricted to the actual surface shell), and `hit@1` drops from 55.6 % to 22.2 % at the finer voxel size. The pre-fix `hit@1` was inflated: contamination from free-space voxels gave the top cluster a broad enough footprint to land inside the GT bbox, but for the wrong geometric reason. With the gate corrected, the 4 cm SAM clusters are smaller and more numerous, so the top-1 ranking spreads over more nearby candidates, `hit@5` is barely affected (77.8 %), but the top pick is no longer always the right one. The 6 cm SAM variant on the dense reference backend stays the strongest configuration in the repo.
 
 **Block-hash sparse *geometry* (`BlockHashTSDF`), 12 m³ cube, 4 cm voxels, 24 synthetic frames:**
 
 - **dense reference**: geom storage: 540.0 MB; allocated blocks: 54 872 / 54 872 (100 %); peak VRAM: 2484 MB; integrate: 48 FPS
-- ****block_hash****: geom storage: **8.5 MB**; allocated blocks: **831 / 54 872 (1.51 %)**; peak VRAM: **2103 MB**; integrate: **51 FPS**
+- **block_hash**: geom storage: **8.5 MB**; allocated blocks: **831 / 54 872 (1.51 %)**; peak VRAM: **2103 MB**; integrate: **51 FPS**
 
 **63× less geometry memory** at similar throughput. The scene is tiled into 8³-voxel blocks with a dense `block_slot[Nbx, Nby, Nbz]` int32 index (0.2 % of the full voxel count); blocks are allocated lazily on first observation, and an integrate-time 2-pass GPU scatter writes tsdf/weight/color into the pool (`benchmarks/bench_block_hash_scale.py`). Feature storage is still the per-voxel `SparseFeatureTSDF` above, the two sparse backends compose.
 
@@ -277,7 +299,7 @@ The integrate pass is frustum-culled at the block level (cheap per-block test ag
 
 - **dense reference**: FPS: 119; feat (MB): 3297.7; allocated voxels: 1 688 400; sparsity: 100.00 %; peak VRAM (MB): 4833
 - **sparse (PyTorch `index_copy_`)**: FPS: 123; feat (MB): 1070.2; allocated voxels: 547 947; sparsity: 32.45 %; peak VRAM (MB): 3430
-- ****sparse (Triton kernel)****: FPS: **209**; feat (MB): **1070.2**; allocated voxels: **547 947**; sparsity: **32.45 %**; peak VRAM (MB): **3272**
+- **sparse (Triton kernel)**: FPS: **209**; feat (MB): **1070.2**; allocated voxels: **547 947**; sparsity: **32.45 %**; peak VRAM (MB): **3272**
 
 - Feature-memory reduction: **3.08×** (lazy per-voxel slot allocation, memory is proportional to observed surface, not to the bounding box)
 - Integrate-throughput speedup from the Triton kernel: **1.70× over the PyTorch sparse path, 1.76× over the dense reference**: one JIT kernel fuses the slot-indexed gather + weighted-mean + scatter.
