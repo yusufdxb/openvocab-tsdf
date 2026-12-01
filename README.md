@@ -1,15 +1,15 @@
 # openvocab-tsdf
 
-GPU open-vocabulary 3D mapping: fuse RGB-D frames into a TSDF (truncated signed distance field) voxel map, attach CLIP features to each voxel, and answer free-form language queries with ranked 3D targets and a confidence score. It runs offline first and has an optional ROS 2 service wrapper.
+Fuses RGB-D frames on the GPU into a TSDF (truncated signed distance field) voxel map, attaches CLIP features to each voxel, and answers free-form language queries with ranked 3D targets and a confidence score. It runs offline first and has an optional ROS 2 service wrapper.
+
+**GPU open-vocabulary 3D mapping: query a reconstructed scene with language instead of a closed class list.**
+
+Grounding evaluated on Replica scenes; the GO2 Gazebo-simulated bag is reconstruction only.
 
 <p align="center">
-  <img src="figures/go2_sim_bag_recon_readme.png" width="380" alt="Mesh reconstructed from a Gazebo-simulated GO2 rosbag">
+  <img src="figures/go2_sim_bag_recon_readme.png" width="700" alt="Mesh reconstructed from a Gazebo-simulated GO2 rosbag">
 </p>
 <p align="center"><sub>Reconstruction from a Gazebo-simulated GO2 rosbag (simulated RGB-D camera plus odometry), not a real robot.</sub></p>
-
-## Headline result
-
-**GPU open-vocabulary 3D mapping: query a reconstructed scene with language instead of a closed class list.**<br><sub>Grounding evaluated on Replica scenes; the GO2 Gazebo-simulated bag is reconstruction only.</sub>
 
 ## What it does
 

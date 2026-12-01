@@ -58,8 +58,8 @@ Replica-dataset** side of the project and is labeled as such throughout.
 Rows not in this table (TSDF-fuse FPS, CLIP / MobileSAM encode FPS + TRT parity, sparse-feature backend FPS, block-hash geometry row, live ROS 2 integration check) are **carried forward from pre-fix benchmark JSONs** in `benchmarks/results/`. They are not remeasured because the gate fix is a feature-write predicate, it runs after the encoders and the fuse kernels, so their numbers are invariant under the fix. Each of those rows cites its pre-fix JSON in place.
 
 **Synthetic scene (3 primitives, 32 frames, 224×224):**
-- TSDF fuse, Triton backend: **4423 FPS**, 25 MB peak VRAM (pre-fix; gate doesn't change throughput)
-- TSDF fuse, reference backend: 1486 FPS, 68 MB peak VRAM
+- TSDF fuse, Triton backend: **4423 FPS** (fuse benchmark run at 320×240, 64 frames, per `benchmarks/results/20260413T030037Z_tsdf_fuse_triton.json`), 25 MB peak VRAM (pre-fix; gate doesn't change throughput)
+- TSDF fuse, reference backend: 1486 FPS (same 320×240, 64-frame fuse benchmark), 68 MB peak VRAM
 - Grounding (global features, 0.1 m bbox slack, post-fix gate): **hit@1 = 66.7 %, hit@5 = 100 %**, mean top-1 L2 = 0.30 m, 54 ms per query (`benchmarks/results/20260416T150856Z_eval_grounding.json`)
 - End-to-end grounding query (text encode + voxel scan + cluster): **~50 ms**
 - ROS 2 service `/openvocab/ground`: DDS roundtrip returns ranked targets in well under a second
